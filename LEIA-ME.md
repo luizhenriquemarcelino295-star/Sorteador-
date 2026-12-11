@@ -31,7 +31,7 @@ toda a lógica roda no navegador (`js/localdb.js`) e os dados ficam salvos **no 
 de quem está usando** (IndexedDB).
 
 - Use sempre o **mesmo computador e o mesmo navegador** para cadastrar e sortear; cada
-  navegador tem os seus próprios dados (começa com os 61 participantes, sem prêmios e sem senha).
+  navegador tem os seus próprios dados (começa com os 56 participantes, o Kit WincashBR cadastrado e sem senha).
 - Não use aba anônima: ao fechá-la, os dados são apagados. Limpar os dados de navegação
   do site também apaga tudo. Exporte o histórico (CSV/Excel) ao final do evento.
 - O sorteio usa `crypto.getRandomValues` (gerador criptográfico do navegador) e o resultado
@@ -41,8 +41,8 @@ de quem está usando** (IndexedDB).
 ## Fluxo do evento
 
 1. **Prêmios**: cadastre os produtos com foto (PNG com fundo transparente fica ainda melhor).
-2. **Participantes**: os 61 funcionários já vêm cadastrados e vinculados aos 6 postos
-   (Andradas 11, Chaminé 9, Mergulhão 9, Salvaterra 14, São João 9, Moreira 9).
+2. **Participantes**: os 56 funcionários já vêm cadastrados e vinculados aos 6 postos
+   (Andradas 11, Chaminé 9, Mergulhão 9, Salvaterra 11, São João 8, Moreira 8).
    O posto é obrigatório no cadastro, e é possível filtrar a lista por posto. O mesmo nome
    não pode se repetir no mesmo posto, mas em postos diferentes é permitido (ex.: os dois
    "Rafael"). O posto aparece na roleta, na revelação do ganhador, no histórico e na exportação.

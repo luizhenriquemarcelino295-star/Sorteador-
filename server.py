@@ -48,7 +48,7 @@ MAX_JSON_BYTES = 256 * 1024
 # Lista inicial de participantes — mantida EXATAMENTE como fornecida.
 # Cada linha é uma inscrição individual (duplicados são intencionais).
 INITIAL_PARTICIPANTS = [
-    "Abner Magalhaes", "Aleison", "Allan Wilian", "Aloisio", "Aloisio Simao",
+    "Abner Magalhaes", "Aleison", "Allan Wilian", "Aloisio",
     "Ana Beatriz", "Anderson da Silva", "André Luis mitterhofer", "Andrileia do Carmo",
     "Bruno Marciano", "Carlos Eduardo", "Carlos José", "Davi Rodrigues",
     "Devanir Henrique", "Edilson da Costa", "Edmar Oliveira", "Elidiana",
@@ -57,17 +57,17 @@ INITIAL_PARTICIPANTS = [
     "Gustavo Vieira", "Iran dos Santos", "Jheron Jesus", "Joao Lucas",
     "José Fernando", "Jose Raimundo", "Jose Saturnino", "LUCAS BARBOSA",
     "Lucas Lopes", "Luciano Lopes", "Luis Claudio", "Maiky Sander", "Marcos Ely",
-    "Marilia treice", "Maylon Goncalves", "Michel", "Michel Furtado", "Neimar José",
-    "Nicolas De Souza", "Nilson", "Orlando", "Orlando Lima", "Paulo", "Paulo Roberto",
-    "Rafael", "Rafael", "Raimundo Albano", "REGINALDO", "Reginaldo De Oliveira",
+    "Marilia treice", "Maylon Goncalves", "Michel", "Neimar José",
+    "Nicolas De Souza", "Nilson", "Orlando", "Paulo", "Paulo Roberto",
+    "Rafael", "Rafael", "Raimundo Albano", "Reginaldo De Oliveira",
     "Renata Adriana", "Renata Adriana", "Sebastiao de Almeida", "TIAGO",
-    "Victor Hugo", "Victor Rossi", "Vinicius Pereira",
+    "Victor Hugo", "Victor Rossi",
 ]
 
 # Vínculo de cada inscrição ao seu posto (estabelecimento).
 # Os nomes aqui seguem a grafia JÁ CADASTRADA (preservada). Nomes repetidos
 # (Rafael, Renata Adriana) são vinculados por ordem de id: o 1º ao 1º posto citado.
-# Total: 61 vínculos em 6 postos.
+# Total: 56 vínculos em 6 postos.
 POSTO_ASSIGNMENTS = {
     "Posto Andradas": ["Aleison", "Aloisio", "Elidiana", "Eliete Guandes", "Gustavo Vieira",
                        "LUCAS BARBOSA", "Luis Claudio", "Orlando", "Rafael", "Renata Adriana", "Victor Rossi"],
@@ -75,13 +75,32 @@ POSTO_ASSIGNMENTS = {
                       "José Fernando", "Neimar José", "Paulo Roberto", "Rafael", "Raimundo Albano"],
     "Posto Mergulhão": ["Abner Magalhaes", "Ana Beatriz", "André Luis mitterhofer", "Bruno Marciano",
                         "Edmar Oliveira", "Gilberto Rodrigo", "Jose Raimundo", "Maylon Goncalves", "Renata Adriana"],
-    "Posto Salvaterra": ["Aloisio Simao", "Andrileia do Carmo", "Carlos Eduardo", "Flavio Jose", "GUSTAVO",
+    "Posto Salvaterra": ["Andrileia do Carmo", "Carlos Eduardo", "Flavio Jose", "GUSTAVO",
                          "Jheron Jesus", "Jose Saturnino", "Luciano Lopes", "Marcos Ely", "Nilson",
-                         "Orlando Lima", "REGINALDO", "Sebastiao de Almeida", "TIAGO"],
+                         "Sebastiao de Almeida", "TIAGO"],
     "Posto São João": ["Anderson da Silva", "Davi Rodrigues", "Eutarcilio Costa", "Glaucio de Souza",
-                       "Lucas Lopes", "Maiky Sander", "Marilia treice", "Michel Furtado", "Victor Hugo"],
+                       "Lucas Lopes", "Maiky Sander", "Marilia treice", "Victor Hugo"],
     "Posto Moreira": ["Allan Wilian", "Devanir Henrique", "Edilson da Costa", "Joao Lucas", "Michel",
-                      "Nicolas De Souza", "Paulo", "Reginaldo De Oliveira", "Vinicius Pereira"],
+                      "Nicolas De Souza", "Paulo", "Reginaldo De Oliveira"],
+}
+
+# Funcionários desligados: removidos do cadastro uma única vez (nome, posto).
+# Os nomes repetidos em outros postos (ex.: "Michel" do Posto Moreira) são mantidos.
+REMOVED_PARTICIPANTS = [
+    ("Michel Furtado", "Posto São João"),
+    ("Aloisio Simao", "Posto Salvaterra"),
+    ("Orlando Lima", "Posto Salvaterra"),
+    ("REGINALDO", "Posto Salvaterra"),
+    ("Vinicius Pereira", "Posto Moreira"),
+]
+
+# Prêmio cadastrado automaticamente uma única vez (pode ser editado ou excluído no painel).
+DEFAULT_PRIZE = {
+    "name": "Kit WincashBR",
+    "description": "Sacola WincashBR, copo térmico, kit churrasco (faca, garfo e pegador), "
+                   "mouse pad AC Tecnologias e 2 canetas.",
+    "image": "/assets/premios/kit-wincashbr.webp",
+    "quantity": 1,
 }
 
 DEFAULT_SETTINGS = {
@@ -206,6 +225,8 @@ def init_db() -> None:
                 "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (key, json.dumps(value))
             )
         migrate_postos(conn)
+        migrate_removed_participants(conn)
+        seed_default_prize(conn)
         conn.execute("DELETE FROM sessions WHERE expires_at < ?", (time.time(),))
 
 
@@ -254,6 +275,38 @@ def migrate_postos(conn) -> None:
     meta_set(conn, "postos_seeded", ts)
     if unmatched:
         print("ATENÇÃO — não encontrados para vincular ao posto:", "; ".join(unmatched))
+
+
+def migrate_removed_participants(conn) -> None:
+    """Remove os funcionários desligados (uma única vez), identificando-os pelo posto."""
+    if meta_get(conn, "removed_participants_v1"):
+        return
+    for name, posto in REMOVED_PARTICIPANTS:
+        row = conn.execute(
+            """SELECT pa.id FROM participants pa JOIN postos po ON po.id = pa.posto_id
+               WHERE pa.name=? AND po.name=? ORDER BY pa.id LIMIT 1""", (name, posto)).fetchone()
+        if not row:
+            continue
+        if conn.execute("SELECT 1 FROM draws WHERE participant_id=? AND status='pendente'", (row["id"],)).fetchone():
+            print(f"ATENÇÃO — {name} ({posto}) tem sorteio pendente e não foi removido.")
+            continue
+        # O histórico preserva o nome do ganhador; apenas desvincula o id.
+        conn.execute("UPDATE draws SET participant_id=NULL WHERE participant_id=?", (row["id"],))
+        conn.execute("DELETE FROM participants WHERE id=?", (row["id"],))
+    meta_set(conn, "removed_participants_v1", now_iso())
+
+
+def seed_default_prize(conn) -> None:
+    """Cadastra o prêmio padrão uma única vez (se for excluído, não volta)."""
+    if meta_get(conn, "default_prize_seeded"):
+        return
+    ts = now_iso()
+    order = conn.execute("SELECT COALESCE(MAX(sort_order),0)+1 FROM prizes").fetchone()[0]
+    conn.execute(
+        "INSERT INTO prizes (name, description, image, quantity, sort_order, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+        (DEFAULT_PRIZE["name"], DEFAULT_PRIZE["description"], DEFAULT_PRIZE["image"],
+         DEFAULT_PRIZE["quantity"], order, ts, ts))
+    meta_set(conn, "default_prize_seeded", ts)
 
 
 def fold(s: str) -> str:
@@ -429,7 +482,7 @@ def clean_image_url(value, required=False) -> str:
         if required:
             raise ApiError(400, "A fotografia do prêmio é obrigatória.", "validation")
         return ""
-    if not isinstance(value, str) or not re.fullmatch(r"/(uploads/[a-f0-9]{32}\.(jpg|png|webp|gif)|assets/logos/[\w\-.]+\.png)", value):
+    if not isinstance(value, str) or not re.fullmatch(r"/(uploads/[a-f0-9]{32}\.(jpg|png|webp|gif)|assets/logos/[\w\-.]+\.png|assets/premios/[\w\-.]+\.(jpg|png|webp))", value):
         raise ApiError(400, "Imagem inválida.", "validation")
     if value.startswith("/uploads/") and not (UPLOAD_DIR / value.split("/")[-1]).is_file():
         raise ApiError(400, "Imagem não encontrada. Envie novamente.", "validation")

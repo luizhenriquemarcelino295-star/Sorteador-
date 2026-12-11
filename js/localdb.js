@@ -4,7 +4,7 @@
 // está rodando pelo servidor local (127.0.0.1).
 
 const INITIAL_PARTICIPANTS = [
-  'Abner Magalhaes', 'Aleison', 'Allan Wilian', 'Aloisio', 'Aloisio Simao',
+  'Abner Magalhaes', 'Aleison', 'Allan Wilian', 'Aloisio',
   'Ana Beatriz', 'Anderson da Silva', 'André Luis mitterhofer', 'Andrileia do Carmo',
   'Bruno Marciano', 'Carlos Eduardo', 'Carlos José', 'Davi Rodrigues',
   'Devanir Henrique', 'Edilson da Costa', 'Edmar Oliveira', 'Elidiana',
@@ -13,11 +13,11 @@ const INITIAL_PARTICIPANTS = [
   'Gustavo Vieira', 'Iran dos Santos', 'Jheron Jesus', 'Joao Lucas',
   'José Fernando', 'Jose Raimundo', 'Jose Saturnino', 'LUCAS BARBOSA',
   'Lucas Lopes', 'Luciano Lopes', 'Luis Claudio', 'Maiky Sander', 'Marcos Ely',
-  'Marilia treice', 'Maylon Goncalves', 'Michel', 'Michel Furtado', 'Neimar José',
-  'Nicolas De Souza', 'Nilson', 'Orlando', 'Orlando Lima', 'Paulo', 'Paulo Roberto',
-  'Rafael', 'Rafael', 'Raimundo Albano', 'REGINALDO', 'Reginaldo De Oliveira',
+  'Marilia treice', 'Maylon Goncalves', 'Michel', 'Neimar José',
+  'Nicolas De Souza', 'Nilson', 'Orlando', 'Paulo', 'Paulo Roberto',
+  'Rafael', 'Rafael', 'Raimundo Albano', 'Reginaldo De Oliveira',
   'Renata Adriana', 'Renata Adriana', 'Sebastiao de Almeida', 'TIAGO',
-  'Victor Hugo', 'Victor Rossi', 'Vinicius Pereira',
+  'Victor Hugo', 'Victor Rossi',
 ];
 
 const POSTO_ASSIGNMENTS = {
@@ -27,13 +27,31 @@ const POSTO_ASSIGNMENTS = {
     'José Fernando', 'Neimar José', 'Paulo Roberto', 'Rafael', 'Raimundo Albano'],
   'Posto Mergulhão': ['Abner Magalhaes', 'Ana Beatriz', 'André Luis mitterhofer', 'Bruno Marciano',
     'Edmar Oliveira', 'Gilberto Rodrigo', 'Jose Raimundo', 'Maylon Goncalves', 'Renata Adriana'],
-  'Posto Salvaterra': ['Aloisio Simao', 'Andrileia do Carmo', 'Carlos Eduardo', 'Flavio Jose', 'GUSTAVO',
+  'Posto Salvaterra': ['Andrileia do Carmo', 'Carlos Eduardo', 'Flavio Jose', 'GUSTAVO',
     'Jheron Jesus', 'Jose Saturnino', 'Luciano Lopes', 'Marcos Ely', 'Nilson',
-    'Orlando Lima', 'REGINALDO', 'Sebastiao de Almeida', 'TIAGO'],
+    'Sebastiao de Almeida', 'TIAGO'],
   'Posto São João': ['Anderson da Silva', 'Davi Rodrigues', 'Eutarcilio Costa', 'Glaucio de Souza',
-    'Lucas Lopes', 'Maiky Sander', 'Marilia treice', 'Michel Furtado', 'Victor Hugo'],
+    'Lucas Lopes', 'Maiky Sander', 'Marilia treice', 'Victor Hugo'],
   'Posto Moreira': ['Allan Wilian', 'Devanir Henrique', 'Edilson da Costa', 'Joao Lucas', 'Michel',
-    'Nicolas De Souza', 'Paulo', 'Reginaldo De Oliveira', 'Vinicius Pereira'],
+    'Nicolas De Souza', 'Paulo', 'Reginaldo De Oliveira'],
+};
+
+// Funcionários desligados: removidos uma única vez (nome, posto).
+// Nomes repetidos em outros postos (ex.: "Michel" do Posto Moreira) são mantidos.
+const REMOVED_PARTICIPANTS = [
+  ['Michel Furtado', 'Posto São João'],
+  ['Aloisio Simao', 'Posto Salvaterra'],
+  ['Orlando Lima', 'Posto Salvaterra'],
+  ['REGINALDO', 'Posto Salvaterra'],
+  ['Vinicius Pereira', 'Posto Moreira'],
+];
+
+// Prêmio cadastrado automaticamente uma única vez (pode ser editado ou excluído no painel).
+const DEFAULT_PRIZE = {
+  name: 'Kit WincashBR',
+  description: 'Sacola WincashBR, copo térmico, kit churrasco (faca, garfo e pegador), mouse pad AC Tecnologias e 2 canetas.',
+  image: '/assets/premios/kit-wincashbr.webp',
+  quantity: 1,
 };
 
 const DEFAULT_SETTINGS = {
@@ -149,6 +167,30 @@ function seedState() {
   return state;
 }
 
+/** Atualizações de dados aplicadas uma única vez. Retorna true se alterou o estado. */
+function migrateState(state) {
+  let changed = false;
+  if (!state.meta.removed_participants_v1) {
+    for (const [name, posto] of REMOVED_PARTICIPANTS) {
+      const po = state.postos.find((p) => p.name === posto);
+      const row = po && state.participants.filter((p) => p.name === name && p.posto_id === po.id).sort((a, b) => a.id - b.id)[0];
+      if (!row || state.draws.some((d) => d.participant_id === row.id && d.status === 'pendente')) continue;
+      state.draws.forEach((d) => { if (d.participant_id === row.id) d.participant_id = null; });
+      state.participants = state.participants.filter((p) => p.id !== row.id);
+    }
+    state.meta.removed_participants_v1 = nowIso();
+    changed = true;
+  }
+  if (!state.meta.default_prize_seeded) {
+    const ts = nowIso();
+    const order = Math.max(0, ...state.prizes.map((p) => p.sort_order)) + 1;
+    state.prizes.push({ id: ++state.seq.prizes, ...DEFAULT_PRIZE, sort_order: order, created_at: ts, updated_at: ts });
+    state.meta.default_prize_seeded = ts;
+    changed = true;
+  }
+  return changed;
+}
+
 let queue = Promise.resolve();
 /** Executa uma operação com o estado carregado; grava se `write` for true. Serializado. */
 function withState(write, fn) {
@@ -156,6 +198,7 @@ function withState(write, fn) {
     let state = await loadState();
     let dirty = false;
     if (!state) { state = seedState(); dirty = true; }
+    if (migrateState(state)) dirty = true;
     const now = Date.now();
     const before = state.sessions.length;
     state.sessions = state.sessions.filter((s) => s.expires > now);
@@ -190,7 +233,8 @@ function cleanImageUrl(value, required = false) {
   }
   const ok = typeof value === 'string' && (
     /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(value) ||
-    /^\/assets\/logos\/[\w\-.]+\.png$/.test(value));
+    /^\/assets\/logos\/[\w\-.]+\.png$/.test(value) ||
+    /^\/assets\/premios\/[\w\-.]+\.(jpg|png|webp)$/.test(value));
   if (!ok) fail(400, 'Imagem inválida.', 'validation');
   return value;
 }
