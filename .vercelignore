@@ -1,0 +1,5 @@
+# Na Vercel o sistema roda no navegador (js/localdb.js).
+# Não publicar o servidor local nem o banco de dados (contém a senha do administrador).
+server.py
+data/
+*.bat

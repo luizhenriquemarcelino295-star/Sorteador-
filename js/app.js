@@ -1,5 +1,5 @@
 // Ponto de entrada: roteamento por hash e inicialização.
-import { onUnauthorized } from './api.js';
+import { onUnauthorized, BROWSER_MODE } from './api.js';
 import { store } from './store.js';
 import { initFx } from './fx.js';
 import { toast, esc } from './ui.js';
@@ -49,6 +49,13 @@ async function render() {
   try {
     await store.refresh();
   } catch (err) {
+    if (BROWSER_MODE) {
+      app.innerHTML = `<div class="file-warning"><h1>Não foi possível carregar os dados</h1>
+        <p>${esc(err.message)}</p>
+        <p>Verifique se o navegador não está em modo anônimo e se permite salvar dados deste site.</p>
+        <button class="btn btn--primary" onclick="location.reload()">${icon('rotate')} Tentar novamente</button></div>`;
+      return;
+    }
     app.innerHTML = `<div class="file-warning"><h1>Servidor indisponível</h1>
       <p>O sistema de sorteio não está em execução neste computador.</p>
       <p>Dê dois cliques em <b>INICIAR-SORTEIO.bat</b> na pasta do sistema. Esta tela se reconecta sozinha assim que ele voltar.</p>

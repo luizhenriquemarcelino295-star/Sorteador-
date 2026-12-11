@@ -1,5 +1,5 @@
 // Histórico de sorteios com busca, confirmação de pendentes e exportação.
-import { api } from '../api.js';
+import { api, BROWSER_MODE, downloadExport } from '../api.js';
 import { store } from '../store.js';
 import { icon } from '../icons.js';
 import { esc, normalize, toast, toastError, confirmDialog, emptyState, formatTime, plural } from '../ui.js';
@@ -17,7 +17,18 @@ export async function renderHistory({ root, navigate }) {
     actions: `<a class="btn btn--secondary" href="${api.exportUrl('csv')}" download data-export>${icon('file')} Exportar CSV</a>
               <a class="btn btn--primary" href="${api.exportUrl('xlsx')}" download data-export>${icon('sheet')} Exportar Excel</a>`,
   });
-  actions.querySelectorAll('[data-export]').forEach((a) => a.addEventListener('click', () => toast('info', 'Exportação iniciada', 'O download começará em instantes.', 2500)));
+  actions.querySelectorAll('[data-export]').forEach((a) => a.addEventListener('click', async (ev) => {
+    if (BROWSER_MODE) {
+      // Sem servidor: o arquivo é gerado no próprio navegador.
+      ev.preventDefault();
+      try {
+        await downloadExport(/xlsx$/.test(a.getAttribute('href')) ? 'xlsx' : 'csv');
+      } catch (err) {
+        return toastError(err, 'Falha na exportação');
+      }
+    }
+    toast('info', 'Exportação iniciada', 'O download começará em instantes.', 2500);
+  }));
 
   let draws = [];
   let query = '';

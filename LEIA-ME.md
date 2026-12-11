@@ -24,6 +24,20 @@ Requisito: Python 3.9 ou superior (nenhuma biblioteca extra é necessária).
 
 > Não abra o `index.html` diretamente: o sistema precisa do servidor local.
 
+## Versão online (Vercel)
+
+Hospedado na Vercel (ou outro site estático), o sistema funciona **sem o servidor Python**:
+toda a lógica roda no navegador (`js/localdb.js`) e os dados ficam salvos **no navegador
+de quem está usando** (IndexedDB).
+
+- Use sempre o **mesmo computador e o mesmo navegador** para cadastrar e sortear; cada
+  navegador tem os seus próprios dados (começa com os 61 participantes, sem prêmios e sem senha).
+- Não use aba anônima: ao fechá-la, os dados são apagados. Limpar os dados de navegação
+  do site também apaga tudo. Exporte o histórico (CSV/Excel) ao final do evento.
+- O sorteio usa `crypto.getRandomValues` (gerador criptográfico do navegador) e o resultado
+  é gravado antes da animação, como na versão local.
+- `server.py`, `data/` e o `.bat` não são enviados para a Vercel (`.vercelignore`).
+
 ## Fluxo do evento
 
 1. **Prêmios**: cadastre os produtos com foto (PNG com fundo transparente fica ainda melhor).

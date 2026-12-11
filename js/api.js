@@ -1,4 +1,11 @@
 // Cliente da API REST do servidor local.
+// Fora do servidor local (ex.: hospedado na Vercel), a mesma API é atendida no
+// próprio navegador por localdb.js, com os dados salvos neste navegador.
+import * as localdb from './localdb.js';
+
+/** true quando não há o servidor Python (site estático hospedado). */
+export const BROWSER_MODE = !['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+
 export class ApiError extends Error {
   constructor(message, status = 0, code = 'error', data = {}) {
     super(message);
@@ -12,7 +19,42 @@ const listeners = new Set();
 /** Notificado quando a sessão expira (401) para redirecionar ao login. */
 export function onUnauthorized(fn) { listeners.add(fn); }
 
-async function request(method, url, body, { raw = false, contentType } = {}) {
+async function localRequest(method, url, body) {
+  try {
+    return await localdb.handle(method, url, body);
+  } catch (err) {
+    if (err instanceof localdb.LocalError) {
+      if (err.status === 401 && !url.startsWith('/api/auth/')) listeners.forEach((fn) => fn());
+      throw new ApiError(err.message, err.status, err.code, { error: err.message, code: err.code, ...err.extra });
+    }
+    throw new ApiError(err?.message || 'Não foi possível acessar os dados salvos neste navegador.', 0, 'storage');
+  }
+}
+
+/** Baixa o histórico (csv ou xlsx) gerado no navegador. */
+export async function downloadExport(fmt) {
+  let file;
+  try {
+    file = await localdb.exportFile(fmt);
+  } catch (err) {
+    if (err instanceof localdb.LocalError && err.status === 401) listeners.forEach((fn) => fn());
+    throw new ApiError(err.message, err.status || 0, err.code || 'error');
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file.blob);
+  a.download = file.filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+async function request(method, url, body, opts = {}) {
+  if (BROWSER_MODE) return localRequest(method, url, body);
+  return serverRequest(method, url, body, opts);
+}
+
+async function serverRequest(method, url, body, { raw = false, contentType } = {}) {
   const headers = { 'X-Requested-With': 'SorteioApp' };
   let payload;
   if (body instanceof Blob) {
